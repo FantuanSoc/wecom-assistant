@@ -2,16 +2,12 @@ import express from "express";
 import { config } from "./config.js";
 import { requireBearerToken } from "./api/auth.js";
 import { todoRouter } from "./api/todos.js";
-import { buildTextReply, parseIncomingXml } from "./wecom/xml.js";
+import { parseIncomingXml } from "./wecom/xml.js";
 import { verifySignature } from "./wecom/signature.js";
 import { handleCommand } from "./wecom/command.js";
 import { pushMorningSummary, startMorningPush } from "./scheduler/morning.js";
-import {
-  buildEncryptedXml,
-  calcMsgSignature,
-  decryptWeComMessage,
-  encryptWeComMessage
-} from "./wecom/crypto.js";
+import { decryptWeComMessage } from "./wecom/crypto.js";
+import { sendTextMessage } from "./wecom/client.js";
 
 const app = express();
 
@@ -111,34 +107,10 @@ app.post("/wecom/callback", (req, res) => {
   }
 
   const replyText = handleCommand(message.content);
-  const replyPlainXml = buildTextReply({
-    toUserName: message.fromUserName,
-    fromUserName: message.toUserName,
-    content: replyText
+  void sendTextMessage(message.fromUserName, replyText).catch((err) => {
+    console.error("[wecom] active reply failed", err);
   });
-
-  const outTimestamp = String(Math.floor(Date.now() / 1000));
-  const outNonce = Math.random().toString(36).slice(2, 12);
-  const encryptedReply = encryptWeComMessage({
-    encodingAesKey: config.wecom.encodingAesKey,
-    corpId: config.wecom.corpId,
-    plaintext: replyPlainXml
-  });
-
-  const signed = calcMsgSignature(config.wecom.token, outTimestamp, outNonce, encryptedReply);
-  const xml = buildEncryptedXml({
-    token: config.wecom.token,
-    timestamp: outTimestamp,
-    nonce: outNonce,
-    encrypted: encryptedReply
-  });
-
-  if (!signed) {
-    res.status(500).send("sign failed");
-    return;
-  }
-
-  res.type("application/xml").send(xml);
+  res.send("success");
 });
 
 app.use("/api/todos", requireBearerToken, todoRouter);
